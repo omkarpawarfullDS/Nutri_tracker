@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>NutriTrack{% block title %}{% endblock %}</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --green-darkest: #173404;
+    --green-dark:    #27500a;
+    --green-mid:     #3b6d11;
+    --green-soft:    #639922;
+    --green-light:   #97c459;
+    --green-pale:    #c0dd97;
+    --green-bg:      #eaf3de;
+    --green-surface: #f0f7f0;
+    --green-border:  #c0ddc0;
+    --white:         #ffffff;
+    --text-main:     #1a2e0d;
+    --text-muted:    #4a6635;
+    --text-hint:     #7a9e5a;
+    --amber:         #ef9f27;
+    --red:           #e24b4a;
+    --radius:        10px;
+    --radius-sm:     6px;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--green-surface); color: var(--text-main); min-height: 100vh; }
+
+  /* Top nav */
+  .topnav { background: var(--green-dark); padding: 0 16px; display: flex;
+            align-items: center; justify-content: space-between; height: 52px; position: sticky; top: 0; z-index: 100; }
+  .topnav-brand { color: #eaf3de; font-size: 17px; font-weight: 500; text-decoration: none; }
+  .topnav-links { display: flex; gap: 4px; }
+  .topnav-links a { color: var(--green-pale); font-size: 13px; padding: 6px 10px;
+                    border-radius: var(--radius-sm); text-decoration: none; }
+  .topnav-links a.active, .topnav-links a:hover { background: var(--green-mid); color: #eaf3de; }
+
+  /* Flash messages */
+  .flash-wrap { padding: 8px 14px 0; }
+  .flash { padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13px; margin-bottom: 6px; }
+  .flash.success { background: var(--green-bg); color: var(--green-dark); border: 0.5px solid var(--green-border); }
+  .flash.error   { background: #fceaea; color: #8b2020; border: 0.5px solid #f5b5b5; }
+
+  /* Page wrapper */
+  .page { max-width: 480px; margin: 0 auto; padding: 12px 14px 80px; }
+
+  /* Cards */
+  .card { background: var(--white); border-radius: var(--radius); border: 0.5px solid var(--green-border); padding: 12px 14px; margin-bottom: 10px; }
+  .card-title { font-size: 11px; font-weight: 500; color: var(--green-mid);
+                text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px; }
+
+  /* Form elements */
+  label { font-size: 11px; color: var(--green-mid); display: block; margin-bottom: 3px; }
+  input[type=text], input[type=number], input[type=password], select {
+    width: 100%; border: 0.5px solid var(--green-border); border-radius: var(--radius-sm);
+    padding: 8px 10px; font-size: 14px; background: var(--green-surface); color: var(--text-main);
+    -webkit-appearance: none; }
+  input:focus, select:focus { outline: none; border-color: var(--green-soft); background: white; }
+
+  /* Buttons */
+  .btn { display: inline-block; border: none; border-radius: var(--radius-sm); padding: 10px 18px;
+         font-size: 14px; font-weight: 500; cursor: pointer; text-align: center; text-decoration: none; }
+  .btn-primary { background: var(--green-dark); color: #eaf3de; width: 100%; display: block; }
+  .btn-secondary { background: var(--green-mid); color: #eaf3de; }
+  .btn-outline { background: transparent; border: 0.5px solid var(--green-border); color: var(--green-mid); }
+  .btn-sm { padding: 6px 12px; font-size: 12px; }
+  .btn-danger-sm { background: #fceaea; color: #8b2020; border: 0.5px solid #f5b5b5; padding: 4px 10px; font-size: 11px; border-radius: 4px; cursor: pointer; }
+  .btn-dashed { width: 100%; border: 0.5px dashed var(--green-light); border-radius: var(--radius-sm);
+                padding: 8px; font-size: 13px; color: var(--green-mid); background: transparent; cursor: pointer; text-align: center; }
+
+  /* Grid helpers */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .grid-4 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  /* Day toggle */
+  .day-toggle { display: flex; gap: 6px; margin-bottom: 10px; }
+  .day-toggle label { flex: 1; margin: 0; }
+  .day-toggle input[type=radio] { display: none; }
+  .day-toggle .tog-btn { display: block; text-align: center; padding: 8px;
+                         border: 0.5px solid var(--green-border); border-radius: var(--radius-sm);
+                         font-size: 13px; color: var(--green-mid); background: var(--green-surface); cursor: pointer; }
+  .day-toggle input[type=radio]:checked + .tog-btn { background: var(--green-mid); color: #eaf3de; border-color: var(--green-mid); }
+
+  /* Macro summary cards */
+  .macro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .macro-card { background: var(--green-surface); border-radius: var(--radius-sm); padding: 8px 10px; }
+  .macro-card .mc-label { font-size: 10px; color: var(--green-mid); margin-bottom: 2px; }
+  .macro-card .mc-val { font-size: 15px; font-weight: 500; color: var(--green-dark); }
+  .macro-card .mc-sub { font-size: 10px; margin-top: 3px; }
+  .progress-bar { height: 4px; border-radius: 4px; background: var(--green-border); margin-top: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 4px; }
+  .fill-green { background: var(--green-soft); }
+  .fill-amber { background: var(--amber); }
+  .fill-red   { background: var(--red); }
+  .text-green { color: var(--green-soft); }
+  .text-amber { color: #ba7517; }
+  .text-red   { color: #a32d2d; }
+
+  /* Meal cards */
+  .meal-card { background: var(--white); border-radius: var(--radius); border: 0.5px solid var(--green-border); margin-bottom: 8px; overflow: hidden; }
+  .meal-header { display: flex; justify-content: space-between; align-items: center;
+                 padding: 10px 14px; background: var(--green-bg); }
+  .meal-header h3 { font-size: 14px; font-weight: 500; color: var(--green-dark); }
+  .meal-badge { font-size: 11px; color: var(--green-mid); display: flex; align-items: center; gap: 6px; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot-green { background: var(--green-soft); }
+  .dot-gray  { background: #b4b2a9; }
+  .meal-body { padding: 10px 14px; }
+
+  /* Logged meal summary */
+  .logged-summary { padding: 8px 14px 10px; }
+  .logged-macros { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; text-align: center; }
+  .lm-label { font-size: 10px; color: var(--text-muted); }
+  .lm-val   { font-size: 13px; font-weight: 500; }
+
+  /* Food item block */
+  .food-item { background: var(--green-surface); border: 0.5px solid var(--green-border);
+               border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 6px; }
+  .food-item-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .food-item input[type=text], .food-item input[type=number] { background: white; }
+
+  /* Bottom nav (mobile) */
+  .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: var(--green-dark);
+                display: flex; padding: 8px 0 6px; z-index: 100; }
+  .bottom-nav a { flex: 1; text-align: center; text-decoration: none; }
+  .bottom-nav .nav-icon { font-size: 18px; display: block; opacity: 0.55; }
+  .bottom-nav .nav-label { font-size: 10px; color: var(--green-light); display: block; }
+  .bottom-nav a.active .nav-icon { opacity: 1; }
+  .bottom-nav a.active .nav-label { color: #eaf3de; }
+  .bottom-nav .nav-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green-light); margin: 3px auto 0; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab-btn { flex: 1; padding: 7px; border-radius: var(--radius-sm); border: 0.5px solid var(--green-border);
+             font-size: 13px; text-align: center; cursor: pointer; background: var(--green-surface); color: var(--green-mid); }
+  .tab-btn.active { background: var(--green-mid); color: #eaf3de; border-color: var(--green-mid); }
+
+  /* Auth pages */
+  .auth-wrap { max-width: 360px; margin: 60px auto; padding: 0 20px; }
+  .auth-title { font-size: 24px; font-weight: 500; color: var(--green-dark); text-align: center; margin-bottom: 24px; }
+  .auth-link  { text-align: center; margin-top: 14px; font-size: 13px; color: var(--text-muted); }
+  .auth-link a { color: var(--green-mid); }
+
+  /* Utility */
+  .mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; } .mb8 { margin-bottom: 8px; }
+  .text-center { text-align: center; } .text-sm { font-size: 12px; }
+  .text-muted { color: var(--text-muted); }
+  .flex-between { display: flex; justify-content: space-between; align-items: center; }
+</style>
+{% block extra_head %}{% endblock %}
+</head>
+<body>
+
+<nav class="topnav">
+  <a class="topnav-brand" href="/health">🌿 NutriTrack</a>
+  {% if session.health_user_id %}
+  <div class="topnav-links">
+    <a href="/show_variables">Bitcoin</a>
+    <a href="/health/logout">Logout</a>
+  </div>
+  {% endif %}
+</nav>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-wrap">
+    {% for cat, msg in messages %}
+      <div class="flash {{ cat }}">{{ msg }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
+
+{% block content %}{% endblock %}
+
+{% if session.health_user_id %}
+<nav class="bottom-nav">
+  <a href="/health" class="{{ 'active' if request.path == '/health' else '' }}">
+    <span class="nav-icon">📋</span>
+    <span class="nav-label">Today</span>
+    {% if request.path == '/health' %}<span class="nav-dot"></span>{% endif %}
+  </a>
+  <a href="/health/trends" class="{{ 'active' if 'trends' in request.path else '' }}">
+    <span class="nav-icon">📈</span>
+    <span class="nav-label">Trends</span>
+    {% if 'trends' in request.path %}<span class="nav-dot"></span>{% endif %}
+  </a>
+  <a href="/health/history" class="{{ 'active' if 'history' in request.path else '' }}">
+    <span class="nav-icon">📅</span>
+    <span class="nav-label">History</span>
+    {% if 'history' in request.path %}<span class="nav-dot"></span>{% endif %}
+  </a>
+</nav>
+{% endif %}
+
+</body>
+</html>

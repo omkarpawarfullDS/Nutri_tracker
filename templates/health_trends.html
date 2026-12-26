@@ -1,0 +1,111 @@
+{% extends "health_layout.html" %}
+{% block title %} — Trends{% endblock %}
+{% block extra_head %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+.chart-wrap { position: relative; height: 200px; margin-bottom: 4px; }
+a.tab-btn { text-decoration: none; display: block; }
+.period-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.period-nav .period-label { font-size: 13px; font-weight: 500; color: var(--green-dark); }
+.period-nav .btn.disabled { opacity: 0.35; pointer-events: none; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page">
+  <div style="font-size:16px;font-weight:500;color:var(--green-dark);margin-bottom:12px;">Body trends</div>
+
+  <!-- View selector -->
+  <div class="tabs">
+    <a class="tab-btn {{ 'active' if view == 'week' else '' }}"  href="/health/trends?view=week">Week</a>
+    <a class="tab-btn {{ 'active' if view == 'month' else '' }}" href="/health/trends?view=month">Month</a>
+    <a class="tab-btn {{ 'active' if view == 'year' else '' }}"  href="/health/trends?view=year">Year</a>
+  </div>
+
+  <!-- Prev / next period -->
+  <div class="period-nav">
+    <a class="btn btn-outline btn-sm {{ '' if has_prev else 'disabled' }}"
+       href="/health/trends?view={{ view }}&offset={{ offset + 1 }}">‹ Prev</a>
+    <div class="period-label">{{ period_label }}</div>
+    <a class="btn btn-outline btn-sm {{ '' if offset > 0 else 'disabled' }}"
+       href="/health/trends?view={{ view }}&offset={{ offset - 1 if offset > 0 else 0 }}">Next ›</a>
+  </div>
+
+  {% if not has_data %}
+    <div class="card text-center text-muted" style="padding:24px;font-size:13px;">No body stats logged for this period.</div>
+  {% else %}
+
+  <div class="card">
+    <div class="card-title">Weight (lb)</div>
+    <div class="chart-wrap"><canvas id="weightChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Waist (in)</div>
+    <div class="chart-wrap"><canvas id="waistChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Body fat (%)</div>
+    <div class="chart-wrap"><canvas id="bfChart"></canvas></div>
+  </div>
+
+  {% endif %}
+</div>
+
+{% if has_data %}
+<script>
+const labels   = {{ dates | tojson }};
+const weights  = {{ weights | tojson }};
+const waists   = {{ waists | tojson }};
+const bodyFats = {{ body_fats | tojson }};
+const viewMode = {{ view | tojson }};
+
+const greenBg = 'rgba(99,153,34,0.12)';
+
+function makeChart(id, data, label, color) {
+  const ctx = document.getElementById(id);
+  if (!ctx) return;
+  // Hide dots on dense views so the line stays readable
+  const dense = labels.length > 45;
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: label,
+        data: data,                 // null = day with no entry
+        borderColor: color,
+        backgroundColor: greenBg,
+        borderWidth: 2,
+        pointRadius: dense ? 1.5 : 3,
+        pointBackgroundColor: color,
+        tension: 0.3,
+        fill: true,
+        spanGaps: true              // connect across days with no entry
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { font: { size: 10 }, maxTicksLimit: viewMode === 'week' ? 7 : 6,
+                   maxRotation: 0, color: '#4a6635' },
+          grid: { color: 'rgba(192,221,192,0.3)' }
+        },
+        y: {
+          ticks: { font: { size: 10 }, color: '#4a6635' },
+          grid: { color: 'rgba(192,221,192,0.3)' }
+        }
+      }
+    }
+  });
+}
+
+makeChart('weightChart', weights,  'Weight (lb)',   '#639922');
+makeChart('waistChart',  waists,   'Waist (in)',    '#ba7517');
+makeChart('bfChart',     bodyFats, 'Body fat (%)',  '#3b6d11');
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "health_layout.html" %}
+{% block title %} — Register{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-title">🌿 NutriTrack</div>
+  <div class="card">
+    <div class="card-title">Create account</div>
+    <form method="POST">
+      <div class="mb8">
+        <label>Username</label>
+        <input type="text" name="username" required />
+      </div>
+      <div class="mb8">
+        <label>Password</label>
+        <input type="password" name="password" required />
+      </div>
+      <button type="submit" class="btn btn-primary mt8">Create account</button>
+    </form>
+  </div>
+  <div class="auth-link">Already have an account? <a href="/health/login">Sign in</a></div>
+</div>
+{% endblock %}

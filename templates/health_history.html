@@ -1,0 +1,40 @@
+{% extends "health_layout.html" %}
+{% block title %} — History{% endblock %}
+{% block content %}
+<div class="page">
+  <div style="font-size:16px;font-weight:500;color:var(--green-dark);margin-bottom:12px;">Past 30 days</div>
+
+  {% if not log_data %}
+    <div class="card text-center text-muted" style="padding:24px;font-size:13px;">No logs yet. Start logging today!</div>
+  {% endif %}
+
+  {% for entry in log_data %}
+    {% set log = entry.log %}
+    {% set t = entry.totals %}
+    <div class="card" style="margin-bottom:10px;">
+      <div class="flex-between mb8">
+        <div>
+          <div style="font-size:14px;font-weight:500;color:var(--green-dark);">{{ log.log_date }}</div>
+          <div style="font-size:11px;color:var(--text-muted);">{{ log.day_type | title }} day</div>
+        </div>
+        <div style="text-align:right;">
+          {% if log.weight %}<div style="font-size:13px;font-weight:500;">{{ log.weight }}lb</div>{% endif %}
+          {% if log.waist %}<div style="font-size:11px;color:var(--text-muted);">waist {{ log.waist }}"</div>{% endif %}
+          {% if log.body_fat %}<div style="font-size:11px;color:var(--text-muted);">{{ log.body_fat }}% body fat</div>{% endif %}
+        </div>
+      </div>
+      {% if t and t['calories'] %}
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:var(--green-surface);border-radius:6px;padding:8px;">
+        <div style="text-align:center;"><div style="font-size:10px;color:var(--text-muted);">Calories</div><div style="font-size:13px;font-weight:500;">{{ (t['calories'] or 0) | round(0) | int }}</div></div>
+        <div style="text-align:center;"><div style="font-size:10px;color:var(--text-muted);">Protein</div><div style="font-size:13px;font-weight:500;">{{ (t['protein'] or 0) | round(1) }}g</div></div>
+        <div style="text-align:center;"><div style="font-size:10px;color:var(--text-muted);">Carbs</div><div style="font-size:13px;font-weight:500;">{{ (t['carbs'] or 0) | round(1) }}g</div></div>
+        <div style="text-align:center;"><div style="font-size:10px;color:var(--text-muted);">Fat</div><div style="font-size:13px;font-weight:500;">{{ (t['fat'] or 0) | round(1) }}g</div></div>
+        <div style="text-align:center;"><div style="font-size:10px;color:var(--text-muted);">Sugar</div><div style="font-size:13px;font-weight:500;">{{ (t['sugar'] or 0) | round(1) }}g</div></div>
+      </div>
+      {% else %}
+      <div style="font-size:12px;color:var(--text-hint);">No meals logged this day.</div>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

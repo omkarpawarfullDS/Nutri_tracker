@@ -1,0 +1,614 @@
+{% extends "health_layout.html" %}
+{% block title %} — Today{% endblock %}
+{% block extra_head %}
+<style>
+.section-label { font-size: 11px; font-weight: 500; color: var(--green-mid);
+                 text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+.targets-panel { display: none; }
+.targets-panel.show { display: block; }
+.logged-macros { grid-template-columns: repeat(5,1fr); }
+.grid-4 > div:last-child:nth-child(odd) { grid-column: span 2; }
+.macro-grid .macro-card:last-child:nth-child(odd) { grid-column: span 2; }
+.meal-allowance { display: grid; grid-template-columns: repeat(5,1fr); gap: 4px;
+                  background: #f0f7f0; border-bottom: 0.5px solid var(--green-border);
+                  padding: 7px 14px; }
+.ma-item { text-align: center; }
+.ma-label { font-size: 9px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.ma-val   { font-size: 12px; font-weight: 500; color: var(--green-dark); }
+.ma-pct   { font-size: 9px; color: var(--text-hint); }
+
+/* Add item bottom sheet */
+.add-item-popup { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+                  z-index: 200; align-items: flex-end; justify-content: center; }
+.add-item-popup.open { display: flex; }
+.popup-sheet { background: var(--white); border-radius: 16px 16px 0 0; width: 100%;
+               max-width: 480px; padding: 20px 16px 32px; }
+.popup-title { font-size: 14px; font-weight: 500; color: var(--green-dark);
+               margin-bottom: 14px; text-align: center; }
+.popup-option { display: flex; align-items: center; gap: 12px; padding: 13px 14px;
+                border-radius: var(--radius); border: 0.5px solid var(--green-border);
+                margin-bottom: 8px; cursor: pointer; background: var(--green-surface); }
+.popup-option .po-icon { font-size: 22px; }
+.popup-option .po-text { font-size: 14px; font-weight: 500; color: var(--green-dark); }
+.popup-option .po-sub  { font-size: 11px; color: var(--text-muted); }
+.popup-cancel { width: 100%; margin-top: 6px; padding: 11px; border: none;
+                border-radius: var(--radius); background: #f0f0f0;
+                font-size: 14px; color: var(--text-muted); cursor: pointer; }
+
+/* Saved meal picker sheet */
+.saved-picker-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+                      z-index: 300; align-items: flex-end; justify-content: center; }
+.saved-picker-modal.open { display: flex; }
+.picker-sheet { background: var(--white); border-radius: 16px 16px 0 0; width: 100%;
+                max-width: 480px; padding: 16px 16px 32px; max-height: 75vh; overflow-y: auto; }
+.picker-title { font-size: 14px; font-weight: 500; color: var(--green-dark);
+                margin-bottom: 12px; text-align: center; }
+.picker-item { display: flex; justify-content: space-between; align-items: center;
+               padding: 11px 12px; border-radius: var(--radius-sm);
+               border: 0.5px solid var(--green-border); margin-bottom: 6px;
+               cursor: pointer; background: var(--green-surface); }
+.picker-item-name { font-size: 13px; font-weight: 500; color: var(--green-dark); }
+.picker-empty { font-size: 13px; color: var(--text-muted); text-align: center; padding: 20px 0; }
+
+/* Food item row */
+.food-item { background: var(--green-surface); border: 0.5px solid var(--green-border);
+             border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 6px; }
+.food-item-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.food-item input[type=text], .food-item input[type=number] { background: white; }
+
+/* Saved meals library */
+.saved-lib-list { display: none; margin-top: 8px; }
+.saved-lib-list.open { display: block; }
+.saved-lib-row { display: flex; justify-content: space-between; align-items: center;
+                 padding: 10px 0; border-bottom: 0.5px solid var(--green-border); }
+.saved-lib-row:last-child { border-bottom: none; }
+.saved-lib-name { font-size: 13px; font-weight: 500; color: var(--green-dark); }
+
+/* Save new meal form */
+.save-new-panel { display: none; margin-top: 8px; }
+.save-new-panel.open { display: block; }
+
+/* AI nutrition lookup */
+.food-name-wrap { display: flex; align-items: center; gap: 6px; flex: 1; }
+.ai-lookup-btn { background: none; border: none; cursor: pointer; font-size: 16px;
+                 padding: 2px 4px; border-radius: 4px; display: none; flex-shrink: 0;
+                 transition: transform 0.15s; }
+.ai-lookup-btn:hover { transform: scale(1.2); }
+.ai-lookup-btn.visible { display: inline-flex; align-items: center; }
+.ai-lookup-btn.spinning { animation: spin 0.8s linear infinite; pointer-events: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ai-result-tag { font-size: 11px; margin-top: 4px; padding: 3px 7px;
+                 border-radius: 20px; display: none; }
+.ai-result-tag.success { display: inline-flex; align-items: center; gap: 4px;
+                         background: #e8f8ee; color: #1a7a3a; border: 0.5px solid #a8dbb8; }
+.ai-result-tag.error   { display: inline-flex; align-items: center; gap: 4px;
+                         background: #fff0f0; color: #c0392b; border: 0.5px solid #f5b8b8; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+
+  <!-- Header -->
+  <div class="flex-between mb8">
+    <div>
+      <div style="font-size:15px;font-weight:500;color:var(--green-dark);">{{ username }}</div>
+      <div style="font-size:12px;color:var(--text-muted);">{{ today }}</div>
+    </div>
+    <button class="btn btn-outline btn-sm" onclick="toggleTargets()">⚙ Targets</button>
+  </div>
+
+  <!-- Targets panel -->
+  <div class="card targets-panel" id="targetsPanel">
+    <div class="card-title">My daily targets</div>
+    <div class="tabs">
+      <div class="tab-btn active" id="tabWorkout" onclick="switchTargetTab('workout')">Workout day</div>
+      <div class="tab-btn" id="tabRest" onclick="switchTargetTab('rest')">Rest day</div>
+    </div>
+    <form method="POST" action="/health/save_targets">
+      <input type="hidden" name="day_type" id="targetDayType" value="workout" />
+      <div class="grid-4 mb8">
+        <div><label>Max calories</label><input type="number" name="calories" id="t_calories" step="1" /></div>
+        <div><label>Max protein (g)</label><input type="number" name="protein" id="t_protein" step="0.1" /></div>
+        <div><label>Max carbs (g)</label><input type="number" name="carbs" id="t_carbs" step="0.1" /></div>
+        <div><label>Max fat (g)</label><input type="number" name="fat" id="t_fat" step="0.1" /></div>
+        <div><label>Max sugar (g)</label><input type="number" name="sugar" id="t_sugar" step="0.1" /></div>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Save targets</button>
+    </form>
+  </div>
+
+  <!-- Body stats -->
+  <div class="card">
+    <div class="card-title">Day type & body stats</div>
+    <form method="POST" action="/health/log_body">
+      <div class="day-toggle mb8">
+        <label>
+          <input type="radio" name="day_type" value="workout" {{ 'checked' if day_type == 'workout' else '' }} onchange="updateDayType()" />
+          <span class="tog-btn">Workout</span>
+        </label>
+        <label>
+          <input type="radio" name="day_type" value="rest" {{ 'checked' if day_type == 'rest' else '' }} onchange="updateDayType()" />
+          <span class="tog-btn">Rest</span>
+        </label>
+      </div>
+      <div class="grid-3 mb8">
+        <div><label>Weight (lb)</label><input type="number" name="weight" step="0.1" value="{{ daily.weight if daily and daily.weight else '' }}" placeholder="e.g. 181" /></div>
+        <div><label>Waist (in)</label><input type="number" name="waist" step="0.1" value="{{ daily.waist if daily and daily.waist else '' }}" placeholder="e.g. 34" /></div>
+        <div><label>Body fat (%)</label><input type="number" name="body_fat" step="0.1" value="{{ daily.body_fat if daily and daily.body_fat else '' }}" placeholder="e.g. 18.5" /></div>
+      </div>
+      <button type="submit" class="btn btn-primary">Log body stats for today</button>
+    </form>
+  </div>
+
+  <!-- Daily totals -->
+  <div class="card" id="totalsCard">
+    <div class="card-title" id="totalsTitle">Today's totals</div>
+    <div class="macro-grid" id="totalsGrid"></div>
+  </div>
+
+  <!-- ── Meals ── -->
+  <div class="section-label" style="margin-top:4px;">Meals</div>
+
+  {% for meal_name in meal_names %}
+    {% set meal = meals.get(meal_name) %}
+    {% set foods = meal_foods.get(meal_name, []) %}
+    {% set tot = meal_totals.get(meal_name) %}
+    {% set is_logged = meal is not none %}
+    {% set editing = request.args.get('edit_meal') == meal_name %}
+    {% set mk = meal_name | replace(' ','_') %}
+
+    <div class="meal-card">
+      <div class="meal-header">
+        <h3>{{ meal_name }}</h3>
+        <div class="meal-badge">
+          {% if is_logged and not editing %}
+            <span>{{ (tot.calories or 0) | round(0) | int }} kcal · logged</span>
+            <span class="status-dot dot-green"></span>
+          {% else %}
+            <span style="color:var(--text-hint);">{{ 'editing' if editing else 'not logged' }}</span>
+            <span class="status-dot dot-gray"></span>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Allowance strip -->
+      <div class="meal-allowance" id="allowance_{{ mk }}">
+        <div class="ma-item"><div class="ma-label">Cal</div><div class="ma-val" data-key="calories">—</div><div class="ma-pct" data-pct="calories"></div></div>
+        <div class="ma-item"><div class="ma-label">Protein</div><div class="ma-val" data-key="protein">—</div><div class="ma-pct" data-pct="protein"></div></div>
+        <div class="ma-item"><div class="ma-label">Carbs</div><div class="ma-val" data-key="carbs">—</div><div class="ma-pct" data-pct="carbs"></div></div>
+        <div class="ma-item"><div class="ma-label">Fat</div><div class="ma-val" data-key="fat">—</div><div class="ma-pct" data-pct="fat"></div></div>
+        <div class="ma-item"><div class="ma-label">Sugar</div><div class="ma-val" data-key="sugar">—</div><div class="ma-pct" data-pct="sugar"></div></div>
+      </div>
+
+      {% if is_logged and not editing %}
+        <!-- Logged summary -->
+        <div class="logged-summary">
+          <div class="logged-macros">
+            <div><div class="lm-label">Calories</div><div class="lm-val">{{ (tot.calories or 0)|round(0)|int }}kcal</div></div>
+            <div><div class="lm-label">Protein</div><div class="lm-val">{{ (tot.protein or 0)|round(1) }}g</div></div>
+            <div><div class="lm-label">Carbs</div><div class="lm-val">{{ (tot.carbs or 0)|round(1) }}g</div></div>
+            <div><div class="lm-label">Fat</div><div class="lm-val">{{ (tot.fat or 0)|round(1) }}g</div></div>
+            <div><div class="lm-label">Sugar</div><div class="lm-val">{{ (tot.sugar or 0)|round(1) }}g</div></div>
+          </div>
+          <div class="text-center mt8">
+            <a href="/health?edit_meal={{ meal_name }}" class="btn btn-outline btn-sm">Edit meal</a>
+          </div>
+        </div>
+
+      {% else %}
+        <!-- Entry form -->
+        <div class="meal-body">
+          <form method="POST" action="/health/log_meal" id="form_{{ mk }}">
+            <input type="hidden" name="meal_name" value="{{ meal_name }}" />
+            <div id="foods_{{ mk }}">
+              {% if editing and foods %}
+                {% for f in foods %}
+                  <div class="food-item">
+                    <div class="food-item-top">
+                      <div class="food-name-wrap">
+                        <input type="text" name="food_name[]" value="{{ f.food_name }}" style="flex:1;"
+                               oninput="onFoodNameInput(this)" />
+                        <button type="button" class="ai-lookup-btn visible" title="Look up nutrition with AI"
+                                onclick="triggerAILookup(this)">🔍</button>
+                      </div>
+                      <button type="button" class="btn-danger-sm" onclick="removeFood(this)">✕</button>
+                    </div>
+                    <div class="ai-result-tag"></div>
+                    <div class="grid-4">
+                      <div><label>Calories</label><input type="number" name="calories[]" step="0.1" value="{{ f.calories }}" /></div>
+                      <div><label>Protein (g)</label><input type="number" name="protein[]" step="0.1" value="{{ f.protein }}" /></div>
+                      <div><label>Carbs (g)</label><input type="number" name="carbs[]" step="0.1" value="{{ f.carbs }}" /></div>
+                      <div><label>Fat (g)</label><input type="number" name="fat[]" step="0.1" value="{{ f.fat }}" /></div>
+                      <div><label>Sugar (g)</label><input type="number" name="sugar[]" step="0.1" value="{{ f.sugar or 0 }}" /></div>
+                    </div>
+                  </div>
+                {% endfor %}
+              {% endif %}
+            </div>
+            <button type="button" class="btn-dashed mb8" onclick="openAddPopup('{{ mk }}')">+ add item</button>
+            <button type="submit" class="btn btn-primary">Log {{ meal_name }}</button>
+            {% if editing %}
+              <a href="/health" class="btn btn-outline btn-sm text-center mt8" style="display:block;padding:8px;">Cancel</a>
+            {% endif %}
+          </form>
+        </div>
+      {% endif %}
+    </div>
+  {% endfor %}
+
+  <!-- ── Meal library ── -->
+  <div class="section-label" style="margin-top:12px;">Meal library</div>
+  <div class="card">
+
+    <!-- View saved meals -->
+    <button type="button" class="btn btn-outline" style="width:100%;" onclick="toggleSavedLib()">
+      📋 View saved meals <span id="savedLibArrow">▼</span>
+    </button>
+    <div class="saved-lib-list" id="savedLibList">
+      {% if saved_meals %}
+        {% for sm in saved_meals %}
+        <div class="saved-lib-row" id="libRow_{{ sm.id }}">
+          <div class="saved-lib-name">{{ sm.name }}</div>
+          <button type="button" class="btn-danger-sm" onclick="deleteSavedMeal({{ sm.id }})">Delete</button>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="picker-empty" id="libEmpty">No saved meals yet. Add one below.</div>
+      {% endif %}
+    </div>
+
+    <div style="height:1px;background:var(--green-border);margin:10px 0;"></div>
+
+    <!-- Save new meal -->
+    <button type="button" class="btn btn-secondary" style="width:100%;" onclick="toggleSaveNew()">
+      💾 Save new meal <span id="saveNewArrow">▼</span>
+    </button>
+    <div class="save-new-panel" id="saveNewPanel">
+      <div class="mb8" style="margin-top:8px;">
+        <label>Meal name</label>
+        <input type="text" id="newMealName" placeholder="e.g. Protein shake" />
+      </div>
+      <div class="grid-4 mb8">
+        <div><label>Calories</label><input type="number" id="newMealCal" step="0.1" placeholder="0" /></div>
+        <div><label>Protein (g)</label><input type="number" id="newMealPro" step="0.1" placeholder="0" /></div>
+        <div><label>Carbs (g)</label><input type="number" id="newMealCarb" step="0.1" placeholder="0" /></div>
+        <div><label>Fat (g)</label><input type="number" id="newMealFat" step="0.1" placeholder="0" /></div>
+        <div><label>Sugar (g)</label><input type="number" id="newMealSugar" step="0.1" placeholder="0" /></div>
+      </div>
+      <button type="button" class="btn btn-primary" onclick="saveNewMeal()">Save to library</button>
+    </div>
+  </div>
+
+</div><!-- end .page -->
+
+<!-- ── Add item bottom sheet ── -->
+<div class="add-item-popup" id="addItemPopup" onclick="closeAddPopup(event)">
+  <div class="popup-sheet">
+    <div class="popup-title">Add food item</div>
+    <div class="popup-option" onclick="chooseManual()">
+      <span class="po-icon">✏️</span>
+      <div>
+        <div class="po-text">Add manually</div>
+        <div class="po-sub">Enter name, calories, protein, carbs, fat</div>
+      </div>
+    </div>
+    <div class="popup-option" onclick="chooseSaved()">
+      <span class="po-icon">📋</span>
+      <div>
+        <div class="po-text">Select from saved meals</div>
+        <div class="po-sub">Pick a meal you've saved to the library</div>
+      </div>
+    </div>
+    <button class="popup-cancel" onclick="closeAddPopup()">Cancel</button>
+  </div>
+</div>
+
+<!-- ── Saved meal picker sheet ── -->
+<div class="saved-picker-modal" id="savedPickerModal" onclick="closeSavedPicker(event)">
+  <div class="picker-sheet">
+    <div class="picker-title">Select a saved meal</div>
+    <div id="pickerList">
+      {% if saved_meals %}
+        {% for sm in saved_meals %}
+        <div class="picker-item" id="pickerItem_{{ sm.id }}" onclick="applySavedMeal({{ sm.id }})">
+          <div class="picker-item-name">{{ sm.name }}</div>
+          <span style="color:var(--green-soft);font-size:20px;">›</span>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="picker-empty">No saved meals yet. Add one in the Meal library below.</div>
+      {% endif %}
+    </div>
+    <button class="popup-cancel" style="margin-top:8px;" onclick="closeSavedPicker()">Cancel</button>
+  </div>
+</div>
+
+<!-- Food item template -->
+<template id="food_item_template">
+  <div class="food-item">
+    <div class="food-item-top">
+      <div class="food-name-wrap">
+        <input type="text" name="food_name[]" placeholder="Food name" style="flex:1;"
+               oninput="onFoodNameInput(this)" />
+        <button type="button" class="ai-lookup-btn" title="Look up nutrition with AI"
+                onclick="triggerAILookup(this)">🔍</button>
+      </div>
+      <button type="button" class="btn-danger-sm" onclick="removeFood(this)">✕</button>
+    </div>
+    <div class="ai-result-tag"></div>
+    <div class="grid-4">
+      <div><label>Calories</label><input type="number" name="calories[]" step="0.1" placeholder="0" /></div>
+      <div><label>Protein (g)</label><input type="number" name="protein[]" step="0.1" placeholder="0" /></div>
+      <div><label>Carbs (g)</label><input type="number" name="carbs[]" step="0.1" placeholder="0" /></div>
+      <div><label>Fat (g)</label><input type="number" name="fat[]" step="0.1" placeholder="0" /></div>
+      <div><label>Sugar (g)</label><input type="number" name="sugar[]" step="0.1" placeholder="0" /></div>
+    </div>
+  </div>
+</template>
+
+<script>
+// ── Server data ───────────────────────────────────────────────────────────────
+const targetsData = {
+  workout: {
+    calories: {{ (targets_workout.calories if targets_workout and targets_workout.calories else 0) }},
+    protein:  {{ (targets_workout.protein  if targets_workout and targets_workout.protein  else 0) }},
+    carbs:    {{ (targets_workout.carbs    if targets_workout and targets_workout.carbs    else 0) }},
+    fat:      {{ (targets_workout.fat      if targets_workout and targets_workout.fat      else 0) }},
+    sugar:    {{ (targets_workout.sugar    if targets_workout and targets_workout.sugar    else 0) }}
+  },
+  rest: {
+    calories: {{ (targets_rest.calories if targets_rest and targets_rest.calories else 0) }},
+    protein:  {{ (targets_rest.protein  if targets_rest and targets_rest.protein  else 0) }},
+    carbs:    {{ (targets_rest.carbs    if targets_rest and targets_rest.carbs    else 0) }},
+    fat:      {{ (targets_rest.fat      if targets_rest and targets_rest.fat      else 0) }},
+    sugar:    {{ (targets_rest.sugar    if targets_rest and targets_rest.sugar    else 0) }}
+  }
+};
+const grandTotals = {
+  calories: {{ grand.calories | round(1) }},
+  protein:  {{ grand.protein  | round(1) }},
+  carbs:    {{ grand.carbs    | round(1) }},
+  fat:      {{ grand.fat      | round(1) }},
+  sugar:    {{ grand.sugar    | round(1) }}
+};
+const macroMeta = [
+  { key:'calories', label:'Calories', unit:'kcal' },
+  { key:'protein',  label:'Protein',  unit:'g' },
+  { key:'carbs',    label:'Carbs',    unit:'g' },
+  { key:'fat',      label:'Fat',      unit:'g' },
+  { key:'sugar',    label:'Sugar',    unit:'g' },
+];
+const MEAL_PCTS = { Breakfast:0.15, Lunch:0.35, Evening_Snack:0.15, Dinner:0.35 };
+
+let savedMealsCache = null;
+async function getSavedMeals() {
+  if (!savedMealsCache) {
+    const r = await fetch('/health/saved_meals');
+    savedMealsCache = await r.json();
+  }
+  return savedMealsCache;
+}
+
+// ── Allowances & totals ───────────────────────────────────────────────────────
+function renderMealAllowances(dayType) {
+  const t = targetsData[dayType];
+  Object.entries(MEAL_PCTS).forEach(([mk, pct]) => {
+    const strip = document.getElementById('allowance_' + mk);
+    if (!strip) return;
+    const pctLabel = Math.round(pct * 100) + '%';
+    ['calories','protein','carbs','fat','sugar'].forEach(key => {
+      const val = t[key] > 0 ? Math.round(t[key] * pct * 10) / 10 : null;
+      const unit = key === 'calories' ? 'kcal' : 'g';
+      strip.querySelector('[data-key="'+key+'"]').textContent = val !== null ? val+unit : '—';
+      strip.querySelector('[data-pct="'+key+'"]').textContent = val !== null ? pctLabel+' of daily' : 'no target set';
+    });
+  });
+}
+
+function renderTotals(dayType) {
+  const t = targetsData[dayType];
+  const hasTargets = t.calories>0||t.protein>0||t.carbs>0||t.fat>0||t.sugar>0;
+  const grid = document.getElementById('totalsGrid');
+  document.getElementById('totalsTitle').textContent =
+    "Today's totals — " + (dayType==='workout'?'Workout':'Rest') + " targets";
+  if (!hasTargets) {
+    grid.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:8px 0;grid-column:span 2;text-align:center;">Set your '+dayType+' targets above to see progress.</div>';
+    return;
+  }
+  grid.innerHTML = macroMeta.map(({key,label,unit}) => {
+    const val=grandTotals[key], target=t[key];
+    const pct=target>0?Math.min((val/target)*100,100):0;
+    const over=target>0&&val>target, close=target>0&&(val/target)>0.8&&!over;
+    const fc=over?'fill-red':close?'fill-amber':'fill-green';
+    const tc=over?'text-red':close?'text-amber':'text-green';
+    const diff=Math.abs(val-target).toFixed(1);
+    return `<div class="macro-card">
+      <div class="mc-label">${label}</div>
+      <div class="mc-val">${val}<span style="font-size:10px;font-weight:400;color:var(--green-mid);"> / ${target}${unit}</span></div>
+      <div class="progress-bar"><div class="progress-fill ${fc}" style="width:${pct}%"></div></div>
+      <div class="mc-sub ${tc}">${over?diff+unit+' over limit':diff+unit+' remaining'}</div>
+    </div>`;
+  }).join('');
+}
+
+// ── Targets panel ─────────────────────────────────────────────────────────────
+function toggleTargets() { document.getElementById('targetsPanel').classList.toggle('show'); }
+
+function switchTargetTab(type) {
+  document.getElementById('targetDayType').value = type;
+  document.getElementById('tabWorkout').classList.toggle('active', type==='workout');
+  document.getElementById('tabRest').classList.toggle('active', type==='rest');
+  const d = targetsData[type];
+  document.getElementById('t_calories').value = d.calories||'';
+  document.getElementById('t_protein').value  = d.protein||'';
+  document.getElementById('t_carbs').value    = d.carbs||'';
+  document.getElementById('t_fat').value      = d.fat||'';
+  document.getElementById('t_sugar').value    = d.sugar||'';
+  renderTotals(type);
+  renderMealAllowances(type);
+}
+
+function updateDayType() {
+  document.querySelectorAll('input[name="day_type"]').forEach(r => { if(r.checked) switchTargetTab(r.value); });
+}
+
+// ── Add item popup ────────────────────────────────────────────────────────────
+let _currentMk = null;
+
+function openAddPopup(mk) {
+  _currentMk = mk;
+  document.getElementById('addItemPopup').classList.add('open');
+}
+function closeAddPopup(e) {
+  if (!e || e.target===document.getElementById('addItemPopup'))
+    document.getElementById('addItemPopup').classList.remove('open');
+}
+function chooseManual() {
+  document.getElementById('addItemPopup').classList.remove('open');
+  addBlankFoodItem(_currentMk);
+}
+function chooseSaved() {
+  document.getElementById('addItemPopup').classList.remove('open');
+  document.getElementById('savedPickerModal').classList.add('open');
+}
+
+// ── Saved picker ──────────────────────────────────────────────────────────────
+function closeSavedPicker(e) {
+  if (!e || e.target===document.getElementById('savedPickerModal'))
+    document.getElementById('savedPickerModal').classList.remove('open');
+}
+async function applySavedMeal(id) {
+  const meals = await getSavedMeals();
+  const meal  = meals.find(m => m.id==id);
+  if (!meal || !_currentMk) return;
+  document.getElementById('savedPickerModal').classList.remove('open');
+  meal.items.forEach(item => {
+    const clone = document.getElementById('food_item_template').content.firstElementChild.cloneNode(true);
+    clone.querySelector('[name="food_name[]"]').value = item.food_name;
+    clone.querySelector('[name="calories[]"]').value  = item.calories;
+    clone.querySelector('[name="protein[]"]').value   = item.protein;
+    clone.querySelector('[name="carbs[]"]').value     = item.carbs;
+    clone.querySelector('[name="fat[]"]').value       = item.fat;
+    clone.querySelector('[name="sugar[]"]').value     = item.sugar || 0;
+    document.getElementById('foods_'+_currentMk).appendChild(clone);
+  });
+}
+
+// ── Food item helpers ─────────────────────────────────────────────────────────
+function addBlankFoodItem(mk) {
+  const clone = document.getElementById('food_item_template').content.firstElementChild.cloneNode(true);
+  clone.querySelectorAll('input').forEach(i => i.value='');
+  document.getElementById('foods_'+mk).appendChild(clone);
+}
+function removeFood(btn) {
+  const item = btn.closest('.food-item');
+  const container = item.parentElement;
+  if (container.querySelectorAll('.food-item').length > 1) item.remove();
+  else item.querySelectorAll('input').forEach(i => i.value='');
+}
+
+// ── Meal library ──────────────────────────────────────────────────────────────
+function toggleSavedLib() {
+  const list = document.getElementById('savedLibList');
+  list.classList.toggle('open');
+  document.getElementById('savedLibArrow').textContent = list.classList.contains('open') ? '▲' : '▼';
+}
+function toggleSaveNew() {
+  const panel = document.getElementById('saveNewPanel');
+  panel.classList.toggle('open');
+  document.getElementById('saveNewArrow').textContent = panel.classList.contains('open') ? '▲' : '▼';
+}
+async function saveNewMeal() {
+  const name = document.getElementById('newMealName').value.trim();
+  if (!name) { alert('Please enter a meal name.'); return; }
+  const item = {
+    food_name: name,
+    calories:  parseFloat(document.getElementById('newMealCal').value)  || 0,
+    protein:   parseFloat(document.getElementById('newMealPro').value)  || 0,
+    carbs:     parseFloat(document.getElementById('newMealCarb').value) || 0,
+    fat:       parseFloat(document.getElementById('newMealFat').value)  || 0,
+    sugar:     parseFloat(document.getElementById('newMealSugar').value) || 0,
+  };
+  const res  = await fetch('/health/save_meal_template', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ name, items:[item] })
+  });
+  const data = await res.json();
+  if (data.ok) { savedMealsCache=null; alert('✅ "'+data.name+'" saved!'); location.reload(); }
+  else alert('Error: '+(data.error||'unknown'));
+}
+async function deleteSavedMeal(id) {
+  if (!confirm('Delete this saved meal?')) return;
+  await fetch('/health/delete_meal_template/'+id, {method:'POST'});
+  savedMealsCache = null;
+  const libRow = document.getElementById('libRow_'+id);
+  if (libRow) libRow.remove();
+  const pickerItem = document.getElementById('pickerItem_'+id);
+  if (pickerItem) pickerItem.remove();
+}
+
+// ── AI Nutrition Lookup ───────────────────────────────────────────────────────
+
+function onFoodNameInput(input) {
+  const btn = input.closest('.food-name-wrap').querySelector('.ai-lookup-btn');
+  if (input.value.trim().length > 0) {
+    btn.classList.add('visible');
+  } else {
+    btn.classList.remove('visible');
+  }
+}
+
+async function triggerAILookup(btn) {
+  const foodItem  = btn.closest('.food-item');
+  const nameInput = foodItem.querySelector('[name="food_name[]"]');
+  const query     = nameInput.value.trim();
+  if (!query) return;
+
+  const tag = foodItem.querySelector('.ai-result-tag');
+
+  // Show spinner
+  btn.classList.add('spinning');
+  btn.textContent = '⏳';
+  tag.className = 'ai-result-tag';
+  tag.textContent = '';
+
+  try {
+    const res  = await fetch('/health/nutrition_lookup', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ query })
+    });
+    const data = await res.json();
+
+    if (!res.ok || data.error) throw new Error(data.error || 'Lookup failed');
+
+    // Pre-fill macro fields
+    foodItem.querySelector('[name="calories[]"]').value = data.calories_kcal ?? 0;
+    foodItem.querySelector('[name="protein[]"]').value  = data.protein_g     ?? 0;
+    foodItem.querySelector('[name="carbs[]"]').value    = data.carbs_g       ?? 0;
+    foodItem.querySelector('[name="fat[]"]').value      = data.fat_g         ?? 0;
+    foodItem.querySelector('[name="sugar[]"]').value    = data.sugar_g       ?? 0;
+
+    // Update food name to cleaned version from AI
+    if (data.food_name) nameInput.value = data.food_name;
+
+    // Success tag
+    tag.className   = 'ai-result-tag success';
+    tag.innerHTML   = `✅ <span>${data.food_name || query} · via AI</span>`;
+
+  } catch (err) {
+    tag.className = 'ai-result-tag error';
+    tag.innerHTML = `⚠️ <span>${err.message || 'Lookup failed — please enter manually'}</span>`;
+  } finally {
+    btn.classList.remove('spinning');
+    btn.textContent = '🔍';
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+renderTotals("{{ day_type }}");
+renderMealAllowances("{{ day_type }}");
+switchTargetTab("{{ day_type }}");
+</script>
+{% endblock %}

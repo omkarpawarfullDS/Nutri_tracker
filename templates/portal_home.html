@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace Portal</title></head>
+<body>
+  <h1>Apps</h1>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}<p><strong>{{ cat }}:</strong> {{ msg }}</p>{% endfor %}
+  {% endwith %}
+  <ul>
+    {% for slug, cfg in apps.items() %}
+      <li>
+        <strong>{{ cfg.name }}</strong> — {{ cfg.description }}
+        {% if signed_in[slug] %}
+          <a href="{{ url_for('health.dashboard') if slug == 'nutri' else url_for(cfg.entry_endpoint) }}">Open</a>
+          <a href="{{ url_for('app_logout', app_slug=slug) }}">Logout</a>
+        {% else %}
+          <a href="{{ url_for('app_login', app_slug=slug) }}">Login</a>
+          <a href="{{ url_for('app_register', app_slug=slug) }}">Register</a>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</body>
+</html>

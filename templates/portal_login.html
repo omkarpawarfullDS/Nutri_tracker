@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ cfg.name }} Auth</title></head>
+<body>
+  <h2>{{ cfg.name }} — {{ 'Create Account' if mode == 'register' else 'Sign In' }}</h2>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}<p><strong>{{ cat }}:</strong> {{ msg }}</p>{% endfor %}
+  {% endwith %}
+  <form method="post">
+    <label>Username <input name="username" required></label><br>
+    <label>Password <input type="password" name="password" required></label><br>
+    <button type="submit">{{ 'Register' if mode == 'register' else 'Sign In' }}</button>
+  </form>
+  <p>
+    {% if mode == 'login' %}
+      <a href="{{ url_for('app_register', app_slug=app_slug) }}">Create separate {{ cfg.name }} account</a>
+    {% else %}
+      <a href="{{ url_for('app_login', app_slug=app_slug) }}">Back to {{ cfg.name }} login</a>
+    {% endif %}
+    | <a href="{{ url_for('home') }}">All apps</a>
+  </p>
+</body>
+</html>

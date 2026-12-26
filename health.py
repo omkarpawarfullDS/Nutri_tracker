@@ -187,7 +187,7 @@ def dashboard():
         grand=grand,
         meal_names=meal_names,
         saved_meals=saved,
-        username=session['health_username']
+        username = session.get('health_username')
     )
 
 # ── Log body stats ───────────────────────────────────────────────────────────

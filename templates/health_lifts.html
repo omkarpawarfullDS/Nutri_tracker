@@ -1,0 +1,256 @@
+{% extends "health_layout.html" %}
+{% block title %} — Lift Log & PRs{% endblock %}
+{% block extra_head %}
+<style>
+.section-label { font-size: 11px; font-weight: 500; color: var(--green-mid);
+                 text-transform: uppercase; letter-spacing: 0.05em; margin: 12px 0 6px; }
+.nav-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.search-bar { display: flex; gap: 8px; align-items: center; }
+.search-bar input[type="search"] { flex: 1; background: white; }
+
+.lift-form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+.lift-form-full { grid-column: span 2; }
+.lift-form-grid input,
+.lift-form-grid select { background: white; }
+
+.stats-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.stat-box { background: var(--green-surface); border: 0.5px solid var(--green-border);
+            border-radius: var(--radius-sm); padding: 10px; text-align: center; }
+.stat-num { font-size: 16px; font-weight: 600; color: var(--green-dark); }
+.stat-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+
+.table-wrap { overflow-x: auto; }
+.lift-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lift-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
+                 color: var(--text-muted); padding: 8px 6px; border-bottom: 1px solid var(--green-border); }
+.lift-table td { padding: 9px 6px; border-bottom: 0.5px solid var(--green-border); vertical-align: middle; }
+.lift-table tr:last-child td { border-bottom: none; }
+.lift-name { font-weight: 600; color: var(--green-dark); }
+.group-pill { display: inline-block; font-size: 10px; padding: 2px 7px; border-radius: 999px;
+              background: #eef6ee; color: var(--green-mid); border: 0.5px solid var(--green-border); }
+.pr-val { font-weight: 600; color: var(--green-dark); white-space: nowrap; }
+.muted-cell { color: var(--text-hint); }
+
+.flash-banner { padding: 9px 12px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 10px;
+                border: 0.5px solid var(--green-border); background: var(--green-surface); color: var(--green-dark); }
+.flash-banner.error { background: #fff0f0; border-color: #f5b8b8; color: #c0392b; }
+
+@media (max-width: 520px) {
+  .lift-form-grid { grid-template-columns: 1fr; }
+  .lift-form-full { grid-column: span 1; }
+  .search-bar { flex-wrap: wrap; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+
+  <!-- Header -->
+  <div class="flex-between mb8">
+    <div>
+      <div style="font-size:15px;font-weight:600;color:var(--green-dark);">Lift Log &amp; PRs</div>
+      <div style="font-size:12px;color:var(--text-muted);">{{ username }} · {{ today }}</div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <a href="{{ url_for('health.dashboard') }}" class="btn btn-outline btn-sm">🥗 Dashboard</a>
+      <a href="{{ url_for('home') }}" class="btn btn-outline btn-sm">Portal</a>
+    </div>
+  </div>
+
+  <!-- Flash messages -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}
+      <div class="flash-banner {{ cat }}">{{ msg }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <!-- Quick summary -->
+  {% set logged_prs = exercises | selectattr('max_weight', 'ne', none) | list %}
+  <div class="stats-strip">
+    <div class="stat-box">
+      <div class="stat-num">{{ exercises | length }}</div>
+      <div class="stat-lbl">Exercises</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num">{{ logged_prs | length }}</div>
+      <div class="stat-lbl">PRs Set</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num">{{ history | length }}</div>
+      <div class="stat-lbl">Recent Sets</div>
+    </div>
+  </div>
+
+  <!-- Search / Filter -->
+  <div class="card">
+    <div class="card-title">Search exercises &amp; logs</div>
+    <form method="get" action="{{ url_for('health.lifts_page') }}" class="search-bar">
+      <input type="search" name="q" value="{{ query }}" placeholder="Search bench, squat, back, legs..." />
+      <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      {% if query %}
+        <a href="{{ url_for('health.lifts_page') }}" class="btn btn-outline btn-sm">Clear</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- Log lift / Add exercise -->
+  <div class="section-label">Log set or add exercise</div>
+  <div class="card">
+    <div class="card-title">Max weight &amp; reps</div>
+    <form method="post" action="{{ url_for('health.lifts_log') }}">
+      <div class="lift-form-grid">
+        <div class="lift-form-full">
+          <label>Exercise (pick existing or type a new one)</label>
+          <input id="exerciseInput" name="exercise_name" list="exerciseList"
+                 value="{{ query }}" required autocomplete="off"
+                 placeholder="e.g. Incline Dumbbell Press" />
+          <datalist id="exerciseList">
+            {% for ex in exercises %}
+              <option value="{{ ex.name }}">
+            {% endfor %}
+          </datalist>
+        </div>
+
+        <div>
+          <label>Muscle group</label>
+          <input name="muscle_group" placeholder="Optional (e.g. Chest)" />
+        </div>
+
+        <div>
+          <label>Date</label>
+          <input type="date" name="logged_on" value="{{ today }}" />
+        </div>
+
+        <div>
+          <label>Weight</label>
+          <input type="number" step="0.5" min="0.5" name="weight" required placeholder="e.g. 225" />
+        </div>
+
+        <div>
+          <label>Reps</label>
+          <input type="number" min="1" step="1" name="reps" required placeholder="e.g. 5" />
+        </div>
+
+        <div>
+          <label>Unit</label>
+          <select name="unit">
+            <option value="lbs" selected>lbs</option>
+            <option value="kg">kg</option>
+          </select>
+        </div>
+
+        <div>
+          <label>Notes</label>
+          <input name="notes" placeholder="Optional (RPE, pause, belt)" />
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary">Save lift</button>
+    </form>
+  </div>
+
+  <!-- Personal Records -->
+  <div class="section-label">Personal records</div>
+  <div class="card">
+    <div class="card-title">Max weight &amp; estimated 1RM</div>
+    {% if exercises %}
+      <div class="table-wrap">
+        <table class="lift-table">
+          <thead>
+            <tr>
+              <th>Exercise</th>
+              <th>Group</th>
+              <th>Max</th>
+              <th>Reps</th>
+              <th>Est. 1RM</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ex in exercises %}
+              <tr>
+                <td class="lift-name">{{ ex.name }}</td>
+                <td>
+                  {% if ex.muscle_group %}
+                    <span class="group-pill">{{ ex.muscle_group }}</span>
+                  {% else %}
+                    <span class="muted-cell">—</span>
+                  {% endif %}
+                </td>
+                <td class="pr-val">
+                  {% if ex.max_weight is not none %}{{ "%.1f"|format(ex.max_weight) }}{% else %}<span class="muted-cell">—</span>{% endif %}
+                </td>
+                <td>
+                  {% if ex.max_weight_reps is not none %}{{ ex.max_weight_reps }}{% else %}<span class="muted-cell">—</span>{% endif %}
+                </td>
+                <td class="pr-val">
+                  {% if ex.est_1rm is not none %}{{ "%.1f"|format(ex.est_1rm) }}{% else %}<span class="muted-cell">—</span>{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="picker-empty">No exercises match "{{ query }}". Log above to create it.</div>
+    {% endif %}
+  </div>
+
+  <!-- Recent Logs -->
+  <div class="section-label">Recent logs</div>
+  <div class="card">
+    <div class="card-title">Logged sets</div>
+    {% if history %}
+      <div class="table-wrap">
+        <table class="lift-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Exercise</th>
+              <th>Set</th>
+              <th>Notes</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in history %}
+              <tr>
+                <td style="white-space:nowrap;">{{ row.logged_on }}</td>
+                <td class="lift-name">{{ row.exercise_name }}</td>
+                <td class="pr-val" style="white-space:nowrap;">{{ row.weight }} {{ row.unit }} × {{ row.reps }}</td>
+                <td>{{ row.notes or '—' }}</td>
+                <td style="text-align:right;">
+                  <form method="post" action="{{ url_for('health.lifts_delete', log_id=row.id) }}" style="display:inline;">
+                    <button type="submit" class="btn-danger-sm" title="Delete entry">✕</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="picker-empty">No lift sets logged yet.</div>
+    {% endif %}
+  </div>
+
+</div>
+
+<script>
+  const input = document.getElementById("exerciseInput");
+  const list = document.getElementById("exerciseList");
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    timer = setTimeout(async () => {
+      const res = await fetch(`{{ url_for('health.lifts_search') }}?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return;
+      const items = await res.json();
+      list.innerHTML = items
+        .map(item => `<option value="${item.name.replace(/"/g, '&quot;')}"></option>`)
+        .join("");
+    }, 150);
+  });
+</script>
+{% endblock %}

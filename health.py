@@ -23,6 +23,16 @@ health_bp = Blueprint('health', __name__, url_prefix='/health', template_folder=
 
 DB_PATH = os.path.join(os.path.dirname(__file__), 'health.db')
 
+DEFAULT_EXERCISES = [
+    ('Barbell Bench Press', 'Chest'),
+    ('Back Squat', 'Legs'),
+    ('Deadlift', 'Back'),
+    ('Overhead Press', 'Shoulders'),
+    ('Barbell Row', 'Back'),
+    ('Lat Pulldown', 'Back'),
+    ('Romanian Deadlift', 'Hamstrings'),
+]
+
 # ── DB helper ────────────────────────────────────────────────────────────────
 
 def get_db():
@@ -31,7 +41,7 @@ def get_db():
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
-# ── Schema migration (adds sugar columns; safe to run repeatedly) ────────────
+# ── Schema migration (safe to run repeatedly) ────────────────────────────────
 
 def migrate_db():
     conn = sqlite3.connect(DB_PATH)
@@ -40,6 +50,33 @@ def migrate_db():
             cols = [r[1] for r in conn.execute(f'PRAGMA table_info({table})').fetchall()]
             if cols and 'sugar' not in cols:
                 conn.execute(f'ALTER TABLE {table} ADD COLUMN sugar REAL DEFAULT 0')
+
+        conn.executescript('''
+            CREATE TABLE IF NOT EXISTS h_exercises (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                muscle_group TEXT DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, name)
+            );
+            CREATE TABLE IF NOT EXISTS h_exercise_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                exercise_id INTEGER NOT NULL,
+                weight REAL NOT NULL,
+                reps INTEGER NOT NULL,
+                unit TEXT DEFAULT 'lbs',
+                notes TEXT DEFAULT '',
+                logged_on TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (exercise_id) REFERENCES h_exercises(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_h_exercises_user_name
+                ON h_exercises(user_id, name);
+            CREATE INDEX IF NOT EXISTS idx_h_exercise_logs_user_ex
+                ON h_exercise_logs(user_id, exercise_id, weight DESC, reps DESC);
+        ''')
         conn.commit()
     finally:
         conn.close()
@@ -187,7 +224,7 @@ def dashboard():
         grand=grand,
         meal_names=meal_names,
         saved_meals=saved,
-        username = session.get('health_username')
+        username=session.get('health_username') or 'User'
     )
 
 # ── Log body stats ───────────────────────────────────────────────────────────
@@ -385,6 +422,8 @@ def delete_meal_template(meal_id):
     db.close()
     return jsonify({'ok': True})
 
+# ── History ──────────────────────────────────────────────────────────────────
+
 @health_bp.route('/history')
 @login_required
 def history():
@@ -405,7 +444,7 @@ def history():
         ).fetchone()
         log_data.append({'log': log, 'totals': totals})
     db.close()
-    return render_template('health_history.html', log_data=log_data, username=session['health_username'])
+    return render_template('health_history.html', log_data=log_data, username=session.get('health_username') or 'User')
 
 # ── Trends ───────────────────────────────────────────────────────────────────
 
@@ -423,7 +462,6 @@ def trends():
 
     today = datetime.now(EST).date()
 
-    # Calendar-based period: week = Mon-Sun, month = calendar month, year = calendar year
     if view == 'week':
         start = today - timedelta(days=today.weekday()) - timedelta(weeks=offset)
         end = start + timedelta(days=6)
@@ -441,7 +479,7 @@ def trends():
         start, end = date(y, 1, 1), date(y, 12, 31)
         period_label = str(y)
 
-    plot_end = min(end, today)  # don't plot future days
+    plot_end = min(end, today)
 
     db = get_db()
     rows = db.execute(
@@ -472,7 +510,162 @@ def trends():
         dates=dates, weights=weights, waists=waists, body_fats=body_fats,
         view=view, offset=offset, period_label=period_label,
         has_data=has_data, has_prev=has_prev,
-        username=session['health_username'])
+        username=session.get('health_username') or 'User')
+
+# ── Exercise Max Weight & Reps Logger ────────────────────────────────────────
+
+def _seed_exercises_for_user(db, user_id):
+    cnt = db.execute(
+        'SELECT COUNT(*) AS cnt FROM h_exercises WHERE user_id = ?',
+        (user_id,)
+    ).fetchone()['cnt']
+    if cnt == 0:
+        db.executemany(
+            'INSERT OR IGNORE INTO h_exercises (user_id, name, muscle_group) VALUES (?, ?, ?)',
+            [(user_id, name, group) for name, group in DEFAULT_EXERCISES],
+        )
+        db.commit()
+
+
+def _get_or_create_exercise(db, user_id, name, muscle_group=''):
+    clean_name = ' '.join(name.strip().split())
+    row = db.execute(
+        'SELECT id FROM h_exercises WHERE user_id = ? AND LOWER(name) = LOWER(?)',
+        (user_id, clean_name),
+    ).fetchone()
+    if row:
+        return row['id']
+    cur = db.execute(
+        'INSERT INTO h_exercises (user_id, name, muscle_group) VALUES (?, ?, ?)',
+        (user_id, clean_name, muscle_group.strip()),
+    )
+    return cur.lastrowid
+
+
+@health_bp.route('/lifts')
+@login_required
+def lifts_page():
+    user_id = session['health_user_id']
+    query = request.args.get('q', '').strip()
+    db = get_db()
+    _seed_exercises_for_user(db, user_id)
+
+    exercises = db.execute(
+        '''
+        SELECT e.id, e.name, e.muscle_group,
+               MAX(l.weight) AS max_weight,
+               (
+                   SELECT l2.reps FROM h_exercise_logs l2
+                   WHERE l2.user_id = e.user_id AND l2.exercise_id = e.id
+                   ORDER BY l2.weight DESC, l2.reps DESC, l2.id DESC
+                   LIMIT 1
+               ) AS max_weight_reps,
+               MAX(CASE WHEN l.reps = 1 THEN l.weight ELSE l.weight * (1.0 + l.reps / 30.0) END) AS est_1rm
+        FROM h_exercises e
+        LEFT JOIN h_exercise_logs l
+            ON l.exercise_id = e.id AND l.user_id = e.user_id
+        WHERE e.user_id = ?
+          AND (? = '' OR LOWER(e.name) LIKE LOWER(?) OR LOWER(e.muscle_group) LIKE LOWER(?))
+        GROUP BY e.id
+        ORDER BY e.name ASC
+        ''',
+        (user_id, query, f'%{query}%', f'%{query}%'),
+    ).fetchall()
+
+    history_rows = db.execute(
+        '''
+        SELECT l.id, e.name AS exercise_name, l.weight, l.reps, l.unit, l.logged_on, l.notes
+        FROM h_exercise_logs l
+        JOIN h_exercises e ON e.id = l.exercise_id
+        WHERE l.user_id = ?
+          AND (? = '' OR LOWER(e.name) LIKE LOWER(?))
+        ORDER BY l.logged_on DESC, l.id DESC
+        LIMIT 50
+        ''',
+        (user_id, query, f'%{query}%'),
+    ).fetchall()
+    db.close()
+
+    return render_template(
+        'health_lifts.html',
+        exercises=exercises,
+        history=history_rows,
+        query=query,
+        today=today_est(),
+        username=session.get('health_username') or 'User',
+    )
+
+
+@health_bp.route('/lifts/search')
+@login_required
+def lifts_search():
+    user_id = session['health_user_id']
+    q = request.args.get('q', '').strip()
+    db = get_db()
+    rows = db.execute(
+        '''
+        SELECT id, name, muscle_group
+        FROM h_exercises
+        WHERE user_id = ? AND LOWER(name) LIKE LOWER(?)
+        ORDER BY name ASC
+        LIMIT 15
+        ''',
+        (user_id, f'%{q}%'),
+    ).fetchall()
+    db.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@health_bp.route('/lifts/log', methods=['POST'])
+@login_required
+def lifts_log():
+    user_id = session['health_user_id']
+    exercise_name = request.form.get('exercise_name', '').strip()
+    muscle_group = request.form.get('muscle_group', '').strip()
+    unit = request.form.get('unit', 'lbs').strip() or 'lbs'
+    notes = request.form.get('notes', '').strip()
+    logged_on = request.form.get('logged_on') or today_est()
+
+    try:
+        weight = float(request.form.get('weight', ''))
+        reps = int(request.form.get('reps', ''))
+    except ValueError:
+        flash('Enter valid numeric values for weight and reps.', 'error')
+        return redirect(url_for('health.lifts_page'))
+
+    if not exercise_name or weight <= 0 or reps <= 0:
+        flash('Exercise name, weight (> 0), and reps (> 0) are required.', 'error')
+        return redirect(url_for('health.lifts_page'))
+
+    db = get_db()
+    exercise_id = _get_or_create_exercise(db, user_id, exercise_name, muscle_group)
+    db.execute(
+        '''
+        INSERT INTO h_exercise_logs (user_id, exercise_id, weight, reps, unit, notes, logged_on)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        (user_id, exercise_id, weight, reps, unit, notes, logged_on),
+    )
+    db.commit()
+    db.close()
+
+    flash(f'Logged {exercise_name}: {weight:g} {unit} × {reps} reps.', 'success')
+    return redirect(url_for('health.lifts_page', q=exercise_name))
+
+
+@health_bp.route('/lifts/<int:log_id>/delete', methods=['POST'])
+@login_required
+def lifts_delete(log_id):
+    user_id = session['health_user_id']
+    db = get_db()
+    db.execute(
+        'DELETE FROM h_exercise_logs WHERE id = ? AND user_id = ?',
+        (log_id, user_id),
+    )
+    db.commit()
+    db.close()
+    flash('Lift entry deleted.', 'success')
+    return redirect(url_for('health.lifts_page'))
 
 # ── AI Nutrition Lookup ───────────────────────────────────────────────────────
 
@@ -489,7 +682,6 @@ def nutrition_lookup():
     if not tavily_key or not anthropic_key:
         return jsonify({'error': 'Server configuration error: missing API keys'}), 500
 
-    # ── Step 1: Tavily web search ─────────────────────────────────────────────
     try:
         tavily_resp = requests.post(
             'https://api.tavily.com/search',
@@ -508,7 +700,6 @@ def nutrition_lookup():
     except Exception as e:
         return jsonify({'error': f'Search failed: {str(e)}'}), 502
 
-    # Build context from Tavily answer + top result snippets
     answer   = tavily_data.get('answer') or ''
     snippets = ' '.join(r.get('content', '') for r in tavily_data.get('results', [])[:3])
     search_context = f"{answer}\n\n{snippets}".strip()
@@ -516,7 +707,6 @@ def nutrition_lookup():
     if not search_context:
         return jsonify({'error': 'No nutrition data found for that food'}), 404
 
-    # ── Step 2: Claude extracts structured nutrition data ─────────────────────
     try:
         client = anthropic.Anthropic(api_key=anthropic_key)
         message = client.messages.create(
@@ -546,7 +736,6 @@ Text:
         )
         raw = message.content[0].text.strip()
 
-        # Strip markdown code fences if Claude adds them
         if raw.startswith('```'):
             raw = raw.split('```')[1]
             if raw.startswith('json'):
@@ -555,14 +744,11 @@ Text:
 
         nutrition = json.loads(raw)
 
-        # Validate all required keys are present
         required = ['food_name', 'calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'sugar_g']
         for key in required:
             if key not in nutrition:
                 nutrition[key] = 0 if key != 'food_name' else query
 
-        # Force all numeric fields to float — Claude sometimes returns strings
-        # e.g. "4.4" or "4.4g" instead of 4.4
         for key in ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'sugar_g']:
             try:
                 nutrition[key] = round(float(str(nutrition[key]).replace('g','').replace('kcal','').strip()), 1)

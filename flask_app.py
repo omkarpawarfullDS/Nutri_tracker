@@ -21,7 +21,7 @@ PORTAL_DB = os.path.join(BASE_DIR, 'portal.db')
 APPS = {
     'nutri': {
         'name': 'NutriTrack',
-        'description': 'Daily macros, body stats, trends, and AI lookup.',
+        'description': 'Daily macros, body stats, trends, lift PRs, and AI lookup.',
         'entry_endpoint': 'health.dashboard',
         'session_key': 'health_user_id',
     },

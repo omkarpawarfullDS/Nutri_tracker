@@ -95,7 +95,10 @@
       <div style="font-size:15px;font-weight:500;color:var(--green-dark);">{{ username }}</div>
       <div style="font-size:12px;color:var(--text-muted);">{{ today }}</div>
     </div>
-    <button class="btn btn-outline btn-sm" onclick="toggleTargets()">⚙ Targets</button>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <a href="{{ url_for('health.lifts_page') }}" class="btn btn-outline btn-sm">🏋️ Lift Log</a>
+      <button class="btn btn-outline btn-sm" onclick="toggleTargets()">⚙ Targets</button>
+    </div>
   </div>
 
   <!-- Targets panel -->
@@ -549,7 +552,6 @@ async function deleteSavedMeal(id) {
 }
 
 // ── AI Nutrition Lookup ───────────────────────────────────────────────────────
-
 function onFoodNameInput(input) {
   const btn = input.closest('.food-name-wrap').querySelector('.ai-lookup-btn');
   if (input.value.trim().length > 0) {
@@ -567,7 +569,6 @@ async function triggerAILookup(btn) {
 
   const tag = foodItem.querySelector('.ai-result-tag');
 
-  // Show spinner
   btn.classList.add('spinning');
   btn.textContent = '⏳';
   tag.className = 'ai-result-tag';
@@ -583,17 +584,14 @@ async function triggerAILookup(btn) {
 
     if (!res.ok || data.error) throw new Error(data.error || 'Lookup failed');
 
-    // Pre-fill macro fields
     foodItem.querySelector('[name="calories[]"]').value = data.calories_kcal ?? 0;
     foodItem.querySelector('[name="protein[]"]').value  = data.protein_g     ?? 0;
     foodItem.querySelector('[name="carbs[]"]').value    = data.carbs_g       ?? 0;
     foodItem.querySelector('[name="fat[]"]').value      = data.fat_g         ?? 0;
     foodItem.querySelector('[name="sugar[]"]').value    = data.sugar_g       ?? 0;
 
-    // Update food name to cleaned version from AI
     if (data.food_name) nameInput.value = data.food_name;
 
-    // Success tag
     tag.className   = 'ai-result-tag success';
     tag.innerHTML   = `✅ <span>${data.food_name || query} · via AI</span>`;
 

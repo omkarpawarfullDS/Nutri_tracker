@@ -33,6 +33,13 @@ DEFAULT_EXERCISES = [
     ('Romanian Deadlift', 'Hamstrings'),
 ]
 
+DEFAULT_CHECKLIST = [
+    ('Log body weight', 'Body'),
+    ('Hit protein target', 'Nutrition'),
+    ('Drink 3L water', 'Hydration'),
+    ('Take vitamins / creatine', 'Supplements'),
+]
+
 # ── DB helper ────────────────────────────────────────────────────────────────
 
 def get_db():
@@ -76,6 +83,25 @@ def migrate_db():
                 ON h_exercises(user_id, name);
             CREATE INDEX IF NOT EXISTS idx_h_exercise_logs_user_ex
                 ON h_exercise_logs(user_id, exercise_id, weight DESC, reps DESC);
+
+            CREATE TABLE IF NOT EXISTS h_checklist_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT DEFAULT 'Daily',
+                is_active INTEGER DEFAULT 1,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS h_checklist_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                item_id INTEGER NOT NULL,
+                log_date TEXT NOT NULL,
+                completed INTEGER DEFAULT 0,
+                completed_at TEXT,
+                UNIQUE(user_id, item_id, log_date),
+                FOREIGN KEY (item_id) REFERENCES h_checklist_items(id)
+            );
         ''')
         conn.commit()
     finally:
@@ -142,6 +168,35 @@ def logout():
     session.pop('health_username', None)
     return redirect(url_for('health.login'))
 
+# ── Checklist helper ─────────────────────────────────────────────────────────
+
+def _get_checklist_state(db, user_id, log_date):
+    cnt = db.execute(
+        'SELECT COUNT(*) AS cnt FROM h_checklist_items WHERE user_id = ?',
+        (user_id,)
+    ).fetchone()['cnt']
+    if cnt == 0:
+        db.executemany(
+            'INSERT INTO h_checklist_items (user_id, title, category) VALUES (?, ?, ?)',
+            [(user_id, title, cat) for title, cat in DEFAULT_CHECKLIST],
+        )
+        db.commit()
+
+    items = db.execute(
+        '''
+        SELECT i.id, i.title, i.category, COALESCE(l.completed, 0) AS completed
+        FROM h_checklist_items i
+        LEFT JOIN h_checklist_logs l
+          ON l.item_id = i.id AND l.user_id = i.user_id AND l.log_date = ?
+        WHERE i.user_id = ? AND i.is_active = 1
+        ORDER BY i.id ASC
+        ''',
+        (log_date, user_id),
+    ).fetchall()
+    total = len(items)
+    done = sum(1 for it in items if it['completed'])
+    return items, done, total
+
 # ── Dashboard ────────────────────────────────────────────────────────────────
 
 @health_bp.route('/')
@@ -206,6 +261,8 @@ def dashboard():
         'SELECT id, name FROM h_saved_meals WHERE user_id=? ORDER BY name ASC', (user_id,)
     ).fetchall()
 
+    checklist_items, checklist_done, checklist_total = _get_checklist_state(db, user_id, today)
+
     db.close()
     meal_names = ['Breakfast', 'Lunch', 'Evening Snack', 'Dinner']
     day_type = daily['day_type'] if daily else 'workout'
@@ -224,8 +281,92 @@ def dashboard():
         grand=grand,
         meal_names=meal_names,
         saved_meals=saved,
+        checklist_items=checklist_items,
+        checklist_done=checklist_done,
+        checklist_total=checklist_total,
         username=session.get('health_username') or 'User'
     )
+
+# ── Daily Checklist routes ───────────────────────────────────────────────────
+
+@health_bp.route('/checklist')
+@login_required
+def checklist_page():
+    user_id = session['health_user_id']
+    today = today_est()
+    db = get_db()
+    items, done, total = _get_checklist_state(db, user_id, today)
+    db.close()
+    return render_template(
+        'health_checklist.html',
+        items=items,
+        done=done,
+        total=total,
+        today=today,
+        username=session.get('health_username') or 'User',
+    )
+
+
+@health_bp.route('/checklist/add', methods=['POST'])
+@login_required
+def checklist_add():
+    user_id = session['health_user_id']
+    title = request.form.get('title', '').strip()
+    category = request.form.get('category', 'Daily').strip() or 'Daily'
+    if not title:
+        flash('Checklist item cannot be empty.', 'error')
+        return redirect(url_for('health.checklist_page'))
+    db = get_db()
+    db.execute(
+        'INSERT INTO h_checklist_items (user_id, title, category) VALUES (?, ?, ?)',
+        (user_id, title, category),
+    )
+    db.commit()
+    db.close()
+    flash(f'Added "{title}".', 'success')
+    return redirect(url_for('health.checklist_page'))
+
+
+@health_bp.route('/checklist/toggle/<int:item_id>', methods=['POST'])
+@login_required
+def checklist_toggle(item_id):
+    user_id = session['health_user_id']
+    log_date = request.form.get('log_date') or today_est()
+    db = get_db()
+    row = db.execute(
+        'SELECT completed FROM h_checklist_logs WHERE user_id=? AND item_id=? AND log_date=?',
+        (user_id, item_id, log_date),
+    ).fetchone()
+    new_val = 0 if (row and row['completed']) else 1
+    completed_at = now_est() if new_val else None
+    db.execute(
+        '''
+        INSERT INTO h_checklist_logs (user_id, item_id, log_date, completed, completed_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, item_id, log_date)
+        DO UPDATE SET completed=excluded.completed, completed_at=excluded.completed_at
+        ''',
+        (user_id, item_id, log_date, new_val, completed_at),
+    )
+    db.commit()
+    db.close()
+    next_url = request.form.get('next') or url_for('health.checklist_page')
+    return redirect(next_url)
+
+
+@health_bp.route('/checklist/<int:item_id>/delete', methods=['POST'])
+@login_required
+def checklist_delete(item_id):
+    user_id = session['health_user_id']
+    db = get_db()
+    db.execute(
+        'UPDATE h_checklist_items SET is_active=0 WHERE id=? AND user_id=?',
+        (item_id, user_id),
+    )
+    db.commit()
+    db.close()
+    flash('Checklist item removed.', 'success')
+    return redirect(url_for('health.checklist_page'))
 
 # ── Log body stats ───────────────────────────────────────────────────────────
 
